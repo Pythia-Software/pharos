@@ -126,6 +126,13 @@ func TestResultCachePolicies(t *testing.T) {
 	}
 	stamp = "4"
 	server.sweepResults(t.Context(), time.Now())
+	// Nothing is rebuilt once pages have stopped reading; the queue waits
+	// for the next read.
+	server.viewers.page.Store(time.Now().Add(-resultIdleAfter).UnixNano())
+	if before := builds; server.refreshResult(t.Context()) || builds != before {
+		t.Fatalf("refreshed for nobody: %d builds", builds-before)
+	}
+	server.viewers.page.Store(time.Now().UnixNano())
 	before := builds
 	for server.refreshResult(t.Context()) {
 	}

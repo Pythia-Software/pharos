@@ -916,6 +916,9 @@ func TestQueryV3ReusesPopulationCountsWithinAGeneration(t *testing.T) {
 	if got := len(rememberedCounts(c, nil)); got > 2 {
 		t.Fatalf("remembered %d counts over a limit of 2", got)
 	}
+	if heap := apiCall(t, server, config.APIToken, http.MethodGet, "/api/diagnostics/profile?kind=heap", nil); heap.Code != 200 || heap.Body.Len() == 0 {
+		t.Fatalf("heap profile: %d, %d bytes", heap.Code, heap.Body.Len())
+	}
 	w := apiCall(t, server, config.APIToken, http.MethodGet, "/api/diagnostics/query-counts", nil)
 	var stats queryCountStats
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &stats) != nil || stats != c.queryCounts.snapshot() || stats.Counted == 0 || stats.Generation == 0 {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,8 @@ type Server struct {
 	config   Config
 	configMu sync.RWMutex
 	ingestMu ingestCoordinator
+	// viewers is when a page or the menu bar last read data (result_cache.go).
+	viewers viewers
 	// ingestStop stops the run holding ingestMu.
 	ingestStop ingestStopper
 	runsMu     sync.RWMutex
@@ -117,6 +120,8 @@ type Server struct {
 func NewServer(config Config, catalog *Catalog) *Server {
 	server := &Server{Catalog: catalog, config: config, runs: []*SyncRun{}, queryMetadata: make(chan struct{}, 1)}
 	server.background.wake = make(chan struct{}, 1)
+	// What the app opens on is warmed before anyone has asked for it.
+	server.viewers.page.Store(time.Now().UnixNano())
 	server.claudeWatchWake = make(chan struct{}, 1)
 	server.claudeSettingsWake = make(chan struct{}, 1)
 	server.claudeWatch = server.newClaudeDownloads()
@@ -274,7 +279,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.life.requests.Done()
 	if interactiveRead(r) {
+		s.viewers.page.Store(time.Now().UnixNano())
 		defer s.Catalog.beginInteractiveRead(r.Context())()
+	} else if r.URL.Path == "/api/menu-bar/usage" {
+		s.viewers.menuBar.Store(time.Now().UnixNano())
 	}
 	trace, traced := s.traceRequest(w, r)
 	defer traced()
@@ -690,6 +698,13 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.Catalog.queryCounts.snapshot(), 200)
 	case path == "/api/diagnostics/profile":
 		w.Header().Set("X-Pharos-Profile-Labels", strings.Join(taskProfileLabelKeys, ","))
+		// kind=heap is what holds the Go heap now, as the last collection
+		// left it: no collection is forced for it.
+		if r.URL.Query().Get("kind") == "heap" {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_ = pprof.Lookup("heap").WriteTo(w, 0)
+			return
+		}
 		seconds, _ := strconv.Atoi(r.URL.Query().Get("seconds"))
 		if seconds < 1 || seconds > 60 {
 			writeError(w, fmt.Errorf("seconds must be 1 to 60"), 400)

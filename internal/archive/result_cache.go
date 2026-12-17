@@ -76,6 +76,13 @@ var (
 	resultSettle = 15 * time.Minute
 	// resultBuildDeadline bounds one background refresh.
 	resultBuildDeadline = 2 * time.Minute
+	// resultIdleAfter is how long after the last read by a page the
+	// refresher goes on working. Pages stop asking once nobody has looked at
+	// them for a few minutes (web/src/page-idle.ts), and answers rebuilt
+	// after that are stale again before anyone sees them: every indexed
+	// conversation undoes them. The first read on coming back is answered
+	// with what is stored, and the refresher carries on from there.
+	resultIdleAfter = 5 * time.Minute
 	// resultChangeEvery is how often the refresher looks for a change to
 	// the catalog. One that is still there at the next look has settled.
 	resultChangeEvery = 5 * time.Second
@@ -526,11 +533,28 @@ func (s *Server) serveResult(w http.ResponseWriter, r *http.Request, d *resultDo
 		replay: request.replay, body: body, builtAt: built})
 }
 
+// viewers is when data was last read for someone to look at: by a page, and
+// by the menu bar, which stops asking while nobody is using the Mac. A zero
+// time is a server that was never started, and counts as watched.
+type viewers struct{ page, menuBar atomic.Int64 }
+
+func watchedSince(at int64) bool {
+	return at == 0 || time.Since(time.Unix(0, at)) < resultIdleAfter
+}
+
+// pageWatched is whether a page has read data lately; usageWatched is
+// whether a page or the menu bar has, which both show the Usage rows.
+func (s *Server) pageWatched() bool { return watchedSince(s.viewers.page.Load()) }
+func (s *Server) usageWatched() bool {
+	return s.pageWatched() || watchedSince(s.viewers.menuBar.Load())
+}
+
 // refreshResult recomputes one queued entry if it is still stale, and
-// reports whether there was one to look at.
+// reports whether there was one to look at. Queued entries wait while no
+// page is watched.
 func (s *Server) refreshResult(ctx context.Context) bool {
 	cache := s.results()
-	if cache == nil {
+	if cache == nil || !s.pageWatched() {
 		return false
 	}
 	id, asked, ok := cache.nextRefresh()
@@ -750,7 +774,9 @@ func (s *Server) refreshResultsWhile(ctx context.Context, cache *resultCache, fr
 		case <-cache.wake:
 			cache.woke()
 		case <-changed:
-			s.rebuildDerivedAfterChange(ctx, &follower, free)
+			if s.usageWatched() {
+				s.rebuildDerivedAfterChange(ctx, &follower, free)
+			}
 		case <-swept:
 			s.sweepResults(ctx, time.Now())
 			sweep.Reset(resultSweepEvery)

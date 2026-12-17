@@ -110,6 +110,17 @@ the time it was computed, and queues it at the front; the page follows up
 until the rebuilt answer arrives (see "How the frontend chooses"). A person
 is never shown an aged window as if it were current.
 
+Nothing is rebuilt while nobody is looking. A page that has been hidden, or
+out of the focused window, for three minutes stops refreshing by itself
+(`web/src/page-idle.ts`): refreshes announced meanwhile are held and happen
+once when the person returns. Five minutes after the last data read by a
+page the refresher stops too, and its queue waits. During a long index every
+answer is stale again within seconds, and rebuilding them took about a
+quarter of the service's CPU for a window nobody was watching. The derived
+values keep being rebuilt while either a page or the menu bar is reading;
+the Mac app's menu bar stops asking for usage after three minutes without
+keyboard or pointer input.
+
 The same refresher keeps the derived values behind the answers ready. Some
 datasets are computed in memory before any query over them can run (the
 Usage rows take seconds, and half a minute after a restart). Every few
@@ -149,7 +160,7 @@ served.
   stored is drawn at once. A stale answer is shown with its real age (the
   card's "Last updated") and marked as refreshing; the page asks again after
   5, 15, 45 and 120 seconds, which costs one stored-row read each time, until
-  the answer is fresh. A hidden tab waits until it is shown.
+  the answer is fresh. A hidden or idle tab waits until it is looked at.
 - **A person pressing a page's Refresh asks `fresh`.** Stored answers are used
   only while current; the rest are computed now, unless the service is busy.
   So does a refresh of one dataset (a saved setting, a finished backfill):

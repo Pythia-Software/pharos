@@ -1,3 +1,4 @@
+import { pageIdle } from "./page-idle";
 // The frontend's side of the server's result cache (docs/result-cache.md).
 // A request names a policy; the response says what was served and when it
 // was computed. This module is the whole rule for choosing between a stored
@@ -96,10 +97,11 @@ export function scopedRequest(url: string, init: RequestInit): { init: RequestIn
 }
 
 // Calls ask(delay index) after each delay until it reports nothing is stale
-// any more, the delays run out, or the signal aborts. A hidden page waits
-// until it is shown: nobody is looking at what the answers would update.
+// any more, the delays run out, or the signal aborts. A page that is hidden,
+// or that nobody has looked at for a while (page-idle.ts), waits until it is
+// looked at: nobody sees what the answers would update.
 export async function followStale(ask: (attempt: number) => Promise<boolean>, signal?: AbortSignal, delays = staleRetryDelays,
-  wait: (ms: number, signal?: AbortSignal) => Promise<void> = pause, hidden: () => boolean = () => typeof document !== "undefined" && document.hidden): Promise<void> {
+  wait: (ms: number, signal?: AbortSignal) => Promise<void> = pause, hidden: () => boolean = () => typeof document !== "undefined" && document.hidden || pageIdle()): Promise<void> {
   for (let attempt = 0; attempt < delays.length; attempt++) {
     await wait(delays[attempt], signal);
     while (hidden() && !signal?.aborted) await wait(1_000, signal);

@@ -134,6 +134,8 @@ final class MenuFixture: URLProtocol {
         precondition(MenuBarPreferences(["enabled": true]).usagePeriod == "24h")
         precondition(MenuBarPreferences(["usagePeriod": "today"]).saved["usagePeriod"] as? String == "today")
         let service = ArchiveService()
+        // The Mac running this may sit unused; the checks below say when it is.
+        MenuBarController.secondsSinceInput = { 0 }
         let controller = MenuBarController(service: service, defaults: defaults)
         let menu = menu(controller)
         pump { menu.items.contains { $0.title == "Pharos · Idle" } && menu.items.contains { $0.attributedTitle?.string.contains("3,240") == true } }
@@ -415,6 +417,13 @@ final class MenuFixture: URLProtocol {
         MenuFixture.activity = false
         controller.refresh()
         pump { reopenedMenu.items.contains { $0.title == "Pharos · Idle" } }
+        // An unused Mac's menu bar asks for no usage; the fetches below show
+        // it asking again once someone is back.
+        let watched = MenuFixture.usageRequests
+        MenuBarController.secondsSinceInput = { 600 }
+        controller.invalidateUsage()
+        precondition(MenuFixture.usageRequests == watched, "An unused Mac fetched usage")
+        MenuBarController.secondsSinceInput = { 0 }
         controller.applyPreferences(["words": false, "tokens": false, "carbon": false, "cost": false])
         let usageRequests = MenuFixture.usageRequests
         controller.invalidateUsage()
