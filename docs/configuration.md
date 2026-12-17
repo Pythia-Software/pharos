@@ -652,7 +652,8 @@ The section shows when an export is waiting for another capture or index to
 finish, collecting files, or indexing its conversations. Its file total comes
 from the manifest, excluding account records; completed collection is shown
 before indexing finishes. Collection resumes automatically when the library
-is free.
+is free: a waiting export interrupts nothing, but no scheduled index or
+background update starts ahead of it.
 
 After collection, each export reports its ingestion stage: preserving the
 collected files, checking for changes, adding conversations, or saving the

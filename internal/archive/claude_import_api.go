@@ -250,7 +250,7 @@ func (s *Server) newClaudeDownloads() *claudeDownloads {
 		// Collection and indexing take the library's ingest lock without
 		// cancelling a running update: a download waits safely in Downloads.
 		collect: func(ctx context.Context, request claudeImportRequest) (*claudeImportJob, error) {
-			if !s.ingestMu.TryLock() {
+			if !s.tryImportIngest("claude-ai") {
 				return nil, errClaudeImportBusy
 			}
 			defer s.ingestMu.Unlock()
@@ -264,7 +264,7 @@ func (s *Server) newClaudeDownloads() *claudeDownloads {
 			return job, err
 		},
 		index: func(ctx context.Context, name string, progress ProgressFunc) error {
-			if !s.ingestMu.TryLock() {
+			if !s.tryImportIngest("claude-ai") {
 				return errClaudeImportBusy
 			}
 			defer s.ingestMu.Unlock()
@@ -298,9 +298,14 @@ func (s *Server) claudeDownloadsLoop(ctx context.Context) {
 		wait = claudeDownloadsIdleInterval
 		config := s.Config()
 		if !config.Library || !loadClaudeWatchSetting(config).Enabled || !browserOpenAvailable() {
+			s.importWaits("claude-ai", false)
 			continue
 		}
 		more, err := s.claudeWatch.Check(ctx)
+		if !more {
+			// Nothing is advancing (imported, stopped, paused), so nothing waits.
+			s.importWaits("claude-ai", false)
+		}
 		if err != nil && ctx.Err() == nil {
 			fmt.Fprintf(os.Stderr, "Claude export watch: %v\n", err)
 		}
