@@ -572,10 +572,18 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Seconds since anyone last used the Mac. Usage figures in a menu bar
+    /// nobody is looking at are not asked for; the first poll after someone
+    /// returns asks again. Tests replace it.
+    static var secondsSinceInput: () -> TimeInterval = {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+    private static let usageIdleAfter: TimeInterval = 180
+
     private func refreshUsage() {
         if preferences.usagePeriod == "today" && !Calendar.current.isDateInToday(usageUpdated) { usage = nil }
         guard service?.hasConnectedLibrary == true, preferences["enabled"], ["words", "tokens", "carbon", "cost", "streak", "agent_streak"].contains(where: { preferences[$0] }),
-              usageTask == nil, (Date().timeIntervalSince(usageUpdated) >= 60 || !Calendar.current.isDateInToday(usageUpdated)),
+              usageTask == nil, Self.secondsSinceInput() < Self.usageIdleAfter, (Date().timeIntervalSince(usageUpdated) >= 60 || !Calendar.current.isDateInToday(usageUpdated)),
               let request = service?.localRequest("/api/menu-bar/usage?period=\(preferences.usagePeriod)") else { return }
         let origin = service?.url
         let connection = service?.libraryConnection

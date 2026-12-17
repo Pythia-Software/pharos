@@ -31,6 +31,7 @@ import { revealQueryDetail } from "./query-attention";
 import { createAttentionRegistry } from "@pythia-software/query-table-core";
 import { portableLinkOptions, portableQueryLinks } from "./portable-query-link";
 import { startDayClock } from "./day-window";
+import { startPageIdle } from "./page-idle";
 import "./visit-history";
 import { originLabel, originRenderers, useOriginMetadata, isOriginDimension } from "./origin-dimensions";
 import "./uifeedback/pharos-client";
@@ -294,6 +295,8 @@ async function responseJSON<T>(response: Response): Promise<T> {
 
 // extra carries the Library's keyword search to every request, so rows,
 // metrics, and filter pickers all follow it. onFind hears how it went.
+// Before the day clock, whose refresh on focus is then never held.
+startPageIdle();
 startDayClock();
 // host compiles a table's host query state into the service's parameters. Each
 // request carries the host state it runs with (Query Table adds it), so rows,

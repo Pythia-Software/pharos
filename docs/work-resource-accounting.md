@@ -265,7 +265,9 @@ vocabulary, with no transcript content.
 
 `taskProfileLabels` gives `op_kind`, `op_id`, `root` and `batch` labels for
 `pprof.Do` around task work. The existing bounded
-`/api/diagnostics/profile` carries them.
+`/api/diagnostics/profile` carries them. `?kind=heap` on the same path
+returns the heap profile instead (what holds the Go heap, without forcing a
+collection); SQLite's own allocations are outside it.
 
 The panel's running lines show a compact resource line when an operation
 carries `resources`. It uses the same record. A value with no number shows

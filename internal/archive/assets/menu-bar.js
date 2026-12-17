@@ -141,7 +141,7 @@ function editMenuBarSettings(saved, id, destination) {
     }
   }
   async function refreshPreview() {
-    if (loading || !settings.enabled || !root.getClientRects().length) return;
+    if (loading || !settings.enabled || !root.getClientRects().length || window.pharosPageIdle?.()) return;
     loading = true;
     const period = settings.usagePeriod;
     try {
