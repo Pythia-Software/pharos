@@ -299,10 +299,12 @@ type libraryChanges struct {
 	remove       []string
 	// triggers: the installed marking triggers are not this build's.
 	triggers bool
+	// retired: workspace_query_stats or one of its triggers is still here.
+	retired bool
 }
 
 func (l libraryChanges) none() bool {
-	return !l.rebuild && !l.legacy && !l.triggers && len(l.add)+len(l.compute)+len(l.remove) == 0
+	return !l.rebuild && !l.legacy && !l.triggers && !l.retired && len(l.add)+len(l.compute)+len(l.remove) == 0
 }
 
 func findLibraryChanges(q queryer, triggers []string) (libraryChanges, error) {
@@ -317,6 +319,10 @@ func findLibraryChanges(q queryer, triggers []string) (libraryChanges, error) {
 		meta[firstString(row["key"])] = firstString(row["value"])
 	}
 	changes.triggers = meta[libraryTriggersKey] != version+":"+triggerDigest(triggers)
+	if rows, err = queryMaps(q, "SELECT 1 FROM sqlite_master WHERE name GLOB 'workspace_query_stats*' LIMIT 1"); err != nil {
+		return changes, err
+	}
+	changes.retired = len(rows) > 0
 	if rows, err = queryMaps(q, "SELECT name FROM pragma_table_info('workspace_library')"); err != nil {
 		return changes, err
 	}
@@ -420,7 +426,12 @@ func (c *Catalog) ensureLibrary() error {
 		return exec("INSERT INTO workspace_library_columns(name,digest) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET digest=excluded.digest", name, digest)
 	}
 	// workspace_query_stats held token_count before workspace_library did.
+	// Its triggers on other tables outlive it, and each write to metrics then
+	// read every workspace's token total through metrics_name_value_idx.
 	statements := []string{"DROP TABLE IF EXISTS workspace_query_stats", "DELETE FROM meta WHERE key='workspace_query_stats_version'"}
+	for _, name := range []string{"workspace_insert", "metrics_insert", "metrics_update", "metrics_delete"} {
+		statements = append(statements, "DROP TRIGGER IF EXISTS workspace_query_stats_"+name)
+	}
 	if changes.rebuild || changes.legacy {
 		statements = append(statements, "DELETE FROM workspace_library_columns", "DELETE FROM workspace_library_column_pending")
 	}

@@ -1032,43 +1032,6 @@ CREATE TABLE IF NOT EXISTS metrics (
 );
 -- Ranks work by one metric (query_metrics) without visiting every workspace.
 CREATE INDEX IF NOT EXISTS metrics_name_value_idx ON metrics(name, value);
-CREATE TABLE IF NOT EXISTS workspace_query_stats (
-  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-  token_count REAL
-);
-CREATE INDEX IF NOT EXISTS workspace_query_stats_tokens_idx
-  ON workspace_query_stats(token_count DESC,workspace_id);
-CREATE TRIGGER IF NOT EXISTS workspace_query_stats_workspace_insert
-AFTER INSERT ON workspaces BEGIN
-  INSERT OR IGNORE INTO workspace_query_stats(workspace_id) VALUES(NEW.id);
-END;
-CREATE TRIGGER IF NOT EXISTS workspace_query_stats_metrics_insert
-AFTER INSERT ON metrics BEGIN
-  INSERT INTO workspace_query_stats(workspace_id,token_count)
-  VALUES(NEW.workspace_id,COALESCE(
-    (SELECT MAX(value) FROM metrics WHERE workspace_id=NEW.workspace_id AND name='total_tokens'),
-    (SELECT SUM(value) FROM metrics WHERE workspace_id=NEW.workspace_id AND name IN ('input_tokens','output_tokens','cache_tokens'))))
-  ON CONFLICT(workspace_id) DO UPDATE SET token_count=excluded.token_count;
-END;
-CREATE TRIGGER IF NOT EXISTS workspace_query_stats_metrics_update
-AFTER UPDATE ON metrics BEGIN
-  UPDATE workspace_query_stats SET token_count=COALESCE(
-    (SELECT MAX(value) FROM metrics WHERE workspace_id=OLD.workspace_id AND name='total_tokens'),
-    (SELECT SUM(value) FROM metrics WHERE workspace_id=OLD.workspace_id AND name IN ('input_tokens','output_tokens','cache_tokens')))
-  WHERE workspace_id=OLD.workspace_id;
-  INSERT INTO workspace_query_stats(workspace_id,token_count)
-  VALUES(NEW.workspace_id,COALESCE(
-    (SELECT MAX(value) FROM metrics WHERE workspace_id=NEW.workspace_id AND name='total_tokens'),
-    (SELECT SUM(value) FROM metrics WHERE workspace_id=NEW.workspace_id AND name IN ('input_tokens','output_tokens','cache_tokens'))))
-  ON CONFLICT(workspace_id) DO UPDATE SET token_count=excluded.token_count;
-END;
-CREATE TRIGGER IF NOT EXISTS workspace_query_stats_metrics_delete
-AFTER DELETE ON metrics BEGIN
-  UPDATE workspace_query_stats SET token_count=COALESCE(
-    (SELECT MAX(value) FROM metrics WHERE workspace_id=OLD.workspace_id AND name='total_tokens'),
-    (SELECT SUM(value) FROM metrics WHERE workspace_id=OLD.workspace_id AND name IN ('input_tokens','output_tokens','cache_tokens')))
-  WHERE workspace_id=OLD.workspace_id;
-END;
 CREATE TABLE IF NOT EXISTS metric_ledger (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

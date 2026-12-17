@@ -517,6 +517,25 @@ func TestLibraryProjectionRebuildsWhenDefinitionChanges(t *testing.T) {
 	if err := catalog.DB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'workspace_query_stats%'").Scan(&legacy); err != nil || legacy != 0 {
 		t.Fatalf("legacy query stats remain: %d %v", legacy, err)
 	}
+	// An earlier build's schema put the retired table and its triggers back
+	// on every open. They go even when nothing else about the projection
+	// changed, and metrics are still written afterwards.
+	if _, err := catalog.DB.Exec(`CREATE TABLE workspace_query_stats (workspace_id TEXT PRIMARY KEY, token_count REAL);
+		CREATE TRIGGER workspace_query_stats_metrics_update AFTER UPDATE ON metrics BEGIN
+			UPDATE workspace_query_stats SET token_count=(SELECT MAX(value) FROM metrics WHERE workspace_id=OLD.workspace_id AND name='total_tokens') WHERE workspace_id=OLD.workspace_id; END;
+		CREATE TRIGGER workspace_query_stats_workspace_insert AFTER INSERT ON workspaces BEGIN
+			INSERT OR IGNORE INTO workspace_query_stats(workspace_id) VALUES(NEW.id); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.DB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'workspace_query_stats%'").Scan(&legacy); err != nil || legacy != 0 {
+		t.Fatalf("retired query stats remain after reopening: %d %v", legacy, err)
+	}
+	if _, err := catalog.DB.Exec("UPDATE metrics SET observed_at='2026-01-01T00:00:00Z'"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A build that defines one column differently, adds one and drops one keeps
