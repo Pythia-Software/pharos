@@ -54,7 +54,8 @@ func (a *antigravityAdapter) requestsDatabase(id string) string {
 }
 
 // requests reads a conversation's model requests by the index of the first
-// step each generated. A missing database has none.
+// step each generated. A missing database has none, and neither has one
+// without the table: a conversation that has made no request yet.
 func (a *antigravityAdapter) requests(id string) (map[int64]antigravityRequest, error) {
 	path := a.requestsDatabase(id)
 	if _, err := a.files().Stat(path); err != nil {
@@ -70,6 +71,13 @@ func (a *antigravityAdapter) requests(id string) (map[int64]antigravityRequest, 
 		return nil, err
 	}
 	defer db.Close()
+	var tables int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='gen_metadata'").Scan(&tables); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if tables == 0 {
+		return nil, nil
+	}
 	rows, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx")
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
