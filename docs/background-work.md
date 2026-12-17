@@ -1768,6 +1768,16 @@ Work run inline inside a background body inherits its utility thread,
 whatever its own class: a Tools rollup that `analysis.refresh` rebuilds
 while a Tools read waits runs at utility.
 
+Holding the catalog writer overrides the class. A utility thread that takes
+the writer gate runs at the default tier until it releases it, then goes back
+to utility: every other writer in the process, a request's included, queues
+behind the holder, and macOS delays each uncached read of a utility thread
+while anything else reads the drive (about 60 ms a read on an external SSD,
+against 0.1 ms at the default tier). A lowered writer therefore made
+foreground writes wait at the low tier, and an automatic index of a few
+thousand changed conversations hold the writer for seconds each. The
+operation's reads and source parsing outside the writer stay at utility.
+
 Not covered: work an operation hands to other goroutines (capture's hashing
 pipeline, a backup's WAL poller), and Terminal commands, whose registries
 have no `lowerIO`.
