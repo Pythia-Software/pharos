@@ -1811,7 +1811,9 @@ func linkAliasesContext(ctx context.Context, tx *sql.Tx, conversationID string, 
 		}
 	}
 	if provider == "antigravity" {
-		rows, err := queryMapsContext(ctx, tx, tl1NativeEvidenceSQL+" AND (t.id=? OR n.id=?)", conversationID, conversationID)
+		// One lookup for each side: asked as "t.id=? OR n.id=?" the join
+		// starts from every Antigravity conversation in the library.
+		rows, err := queryMapsContext(ctx, tx, tl1NativeEvidenceSQL+" AND t.id=? UNION "+tl1NativeEvidenceSQL+" AND n.id=?", conversationID, conversationID)
 		if err != nil {
 			return err
 		}
