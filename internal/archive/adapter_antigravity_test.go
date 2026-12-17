@@ -601,6 +601,16 @@ func TestAntigravityUnreadableRequestWAL(t *testing.T) {
 	antigravityTranscript(t, directory, antigravityRoot, "transcript_full.jsonl", content)
 	antigravityTranscript(t, directory, antigravityOther, "transcript_full.jsonl", content)
 	antigravityRequestRows(t, directory, antigravityRoot)
+	// A conversation that has made no request has a database without the
+	// table, and is read all the same.
+	empty, err := sql.Open("sqlite", filepath.Join(directory, "conversations", antigravityOther+".db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := empty.Exec("PRAGMA user_version=1"); err != nil {
+		t.Fatal(err)
+	}
+	empty.Close()
 	// A WAL that links to itself cannot be opened.
 	wal := filepath.Join(directory, "conversations", antigravityRoot+".db-wal")
 	if err := os.Symlink(filepath.Base(wal), wal); err != nil {
@@ -608,7 +618,7 @@ func TestAntigravityUnreadableRequestWAL(t *testing.T) {
 	}
 	adapter := &antigravityAdapter{baseAdapter: baseAdapter{config: SourceConfig{Name: "antigravity", Kind: "antigravity", Path: directory}}}
 	var checked, emitted []string
-	err := adapter.discoverParts(func(parts []sourcePart) bool {
+	err = adapter.discoverParts(func(parts []sourcePart) bool {
 		checked = append(checked, parts[0].item)
 		return false
 	}, func(record *WorkspaceRecord, _ []sourcePart) error {
