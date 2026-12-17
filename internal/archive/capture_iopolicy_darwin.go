@@ -17,6 +17,7 @@ const (
 	ioPolicySet     = 2
 	ioPolicyDisk    = 0 // IOPOL_TYPE_DISK
 	ioPolicyThread  = 1 // IOPOL_SCOPE_THREAD
+	ioPolicyDefault = 0 // IOPOL_DEFAULT: no thread policy, so the process's
 	ioPolicyUtility = 4 // IOPOL_UTILITY
 )
 
@@ -66,4 +67,33 @@ func withCaptureIOPolicy(fn func()) {
 // it to fail.
 var restoreIOPolicy = func(policy int32) error {
 	return ioPolicy(ioPolicySet, &ioPolicyParam{scope: ioPolicyThread, iotype: ioPolicyDisk, policy: policy})
+}
+
+// raiseWriterIO puts a utility-tier thread back at the default tier while it
+// holds the catalog writer, and returns what lowers it again. Every other
+// writer, a person's request included, queues behind the holder, and macOS
+// delays each uncached read of a utility thread for as long as anything else
+// reads the drive (about 60 ms a read, measured on an external SSD: 500 times
+// a default read), so a lowered writer makes everyone wait at the low tier.
+//
+// Only withCaptureIOPolicy lowers a thread, and it locks its goroutine to
+// that thread, so a utility thread is the caller's own until it returns. A
+// release on another thread changes nothing: the lowered thread then stays at
+// the default tier until withCaptureIOPolicy restores it.
+func raiseWriterIO() func() {
+	if policy, err := currentIOPolicy(); err != nil || policy != ioPolicyUtility {
+		return func() {}
+	}
+	thread, _, errno := syscall.RawSyscall(sysThreadSelfID, 0, 0, 0)
+	set := func(policy int32) error {
+		return ioPolicy(ioPolicySet, &ioPolicyParam{scope: ioPolicyThread, iotype: ioPolicyDisk, policy: policy})
+	}
+	if errno != 0 || set(ioPolicyDefault) != nil {
+		return func() {}
+	}
+	return func() {
+		if current, _, errno := syscall.RawSyscall(sysThreadSelfID, 0, 0, 0); errno == 0 && current == thread {
+			_ = set(ioPolicyUtility)
+		}
+	}
 }

@@ -359,6 +359,19 @@ func TestClaudeDownloadsWatchSettingAndServiceImport(t *testing.T) {
 	if err != nil || !more || fetch.Phase != "queued" || fetch.Expected != 2 || !strings.Contains(fetch.Message, "resumes automatically") || len(opened) != 0 {
 		t.Fatalf("busy library: %+v more=%v err=%v opened=%v", fetch, more, err, opened)
 	}
+	// Scheduled work starts the moment the library is free, so the queued
+	// export holds it off until its own next check has had the library.
+	waiting := func() bool {
+		server.auto.mu.Lock()
+		defer server.auto.mu.Unlock()
+		return server.auto.yields()
+	}
+	if !waiting() {
+		t.Fatal("scheduled work may start ahead of the queued export")
+	}
+	if _, err := server.claudeWatch.Check(context.Background()); err != nil || waiting() {
+		t.Fatalf("the export still holds scheduled work off after its turn: %v", err)
+	}
 	for i := 0; i < 6; i++ {
 		if _, err := server.claudeWatch.Check(context.Background()); err != nil {
 			t.Fatal(err)

@@ -907,6 +907,15 @@ func TestBackgroundPassRunsDueStagesAndRecordsThem(t *testing.T) {
 	server.auto.mu.Lock()
 	server.auto.manualWaiters--
 	server.auto.mu.Unlock()
+	// So does an export import queued for it, until it has had its turn.
+	server.importWaits("claude-ai", true)
+	if server.backgroundPass(ctx, time.Now()) {
+		t.Fatal("a pass ran while an import waited")
+	}
+	server.importWaits("claude-ai", false)
+	if !server.backgroundPass(ctx, time.Now()) {
+		t.Fatal("the requested pass did not run once the import had its turn")
+	}
 }
 
 func TestBackgroundLabelRunTimesWhileDeferred(t *testing.T) {

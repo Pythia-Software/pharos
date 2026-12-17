@@ -34,6 +34,40 @@ type automaticSync struct {
 	done          chan struct{}
 	cold          bool
 	manualWaiters int
+	// imports names the export imports queued for the ingest coordinator.
+	imports map[string]bool
+}
+
+// importWaits records whether the export import called name is queued for
+// the ingest coordinator. A queued import interrupts nothing, but no
+// scheduled index or background pass starts until it has had its turn:
+// those start the moment the coordinator is free, and an import that only
+// polled for it waited behind one after another for hours.
+func (s *Server) importWaits(name string, waiting bool) {
+	s.auto.mu.Lock()
+	defer s.auto.mu.Unlock()
+	if !waiting {
+		delete(s.auto.imports, name)
+		return
+	}
+	if s.auto.imports == nil {
+		s.auto.imports = map[string]bool{}
+	}
+	s.auto.imports[name] = true
+}
+
+// tryImportIngest takes the ingest coordinator for the import called name if
+// it is free, and otherwise queues the import for it (importWaits).
+func (s *Server) tryImportIngest(name string) bool {
+	held := s.ingestMu.TryLock()
+	s.importWaits(name, !held)
+	return held
+}
+
+// yields reports that scheduled work must not start: one is running, or a
+// manual index or an import waits. Call it with auto.mu held.
+func (auto *automaticSync) yields() bool {
+	return auto.cancel != nil || auto.manualWaiters > 0 || len(auto.imports) > 0
 }
 
 type syncUnit struct {
@@ -285,7 +319,7 @@ func (s *Server) runIncremental(parent context.Context, settings syncSettings, m
 	}
 	handle.Run()
 	s.auto.mu.Lock()
-	if !manual && (s.auto.cancel != nil || s.auto.manualWaiters > 0 || !s.ingestMu.TryLock()) {
+	if !manual && (s.auto.yields() || !s.ingestMu.TryLock()) {
 		s.auto.mu.Unlock()
 		return false
 	}

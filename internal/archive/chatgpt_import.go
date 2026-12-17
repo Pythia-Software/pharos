@@ -466,7 +466,7 @@ func collectChatGPTExport(ctx context.Context, config Config, from string) (stri
 func (s *Server) newChatGPTImports() *chatGPTImports {
 	return &chatGPTImports{dir: claudeDownloadsFolder(), config: s.Config,
 		collect: func(ctx context.Context, config Config, file string) (string, []string, error) {
-			if !s.ingestMu.TryLock() {
+			if !s.tryImportIngest("chatgpt") {
 				return "", nil, errClaudeImportBusy
 			}
 			defer s.ingestMu.Unlock()
@@ -476,7 +476,7 @@ func (s *Server) newChatGPTImports() *chatGPTImports {
 			op.Finish(err)
 			return snapshot, excluded, err
 		}, index: func(ctx context.Context, name string, progress ProgressFunc) error {
-			if !s.ingestMu.TryLock() {
+			if !s.tryImportIngest("chatgpt") {
 				return errClaudeImportBusy
 			}
 			defer s.ingestMu.Unlock()
@@ -501,9 +501,13 @@ func (s *Server) chatGPTImportsLoop(ctx context.Context) {
 		}
 		wait = claudeDownloadsIdleInterval
 		if !s.Config().Library {
+			s.importWaits("chatgpt", false)
 			continue
 		}
 		more, _ := s.chatGPTImports.Check(ctx)
+		if !more {
+			s.importWaits("chatgpt", false)
+		}
 		if more {
 			wait = claudeDownloadsActiveInterval
 		}

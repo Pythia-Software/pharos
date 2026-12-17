@@ -1561,7 +1561,7 @@ func (s *Server) updatePlacements(ctx context.Context, settings backgroundSettin
 // and a scheduled index waits for it.
 func (s *Server) runBackgroundPass(parent context.Context, cadence string, ids []string, plans []itemPlan) bool {
 	s.auto.mu.Lock()
-	if s.auto.cancel != nil || s.auto.manualWaiters > 0 || !s.ingestMu.TryLock() {
+	if s.auto.yields() || !s.ingestMu.TryLock() {
 		s.auto.mu.Unlock()
 		return false
 	}

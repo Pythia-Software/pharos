@@ -24,6 +24,39 @@ func TestCaptureIOPolicyIsScopedToTheCaptureThread(t *testing.T) {
 		t.Fatalf("policy was not restored: %d, was %d", after, before)
 	}
 
+	// Holding the catalog writer keeps everyone else's writes waiting, so a
+	// lowered thread holds it at the default tier and is lowered again after.
+	catalog, _ := testCatalog(t)
+	var held, released int32
+	withCaptureIOPolicy(func() {
+		var release func()
+		if release, err = catalog.acquireWriteGate(t.Context()); err != nil {
+			return
+		}
+		held, _ = currentIOPolicy()
+		// A release on another thread leaves both threads as they are.
+		elsewhere := make(chan int32)
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			other, _ := catalog.acquireWriteGate(t.Context())
+			other()
+			policy, _ := currentIOPolicy()
+			elsewhere <- policy
+		}()
+		release()
+		released, _ = currentIOPolicy()
+		if policy := <-elsewhere; policy != before {
+			t.Errorf("a default-tier writer's policy changed to %d, was %d", policy, before)
+		}
+	})
+	if err != nil || held != ioPolicyDefault || released != ioPolicyUtility {
+		t.Fatalf("policy holding the writer = %d, after releasing it = %d, %v", held, released, err)
+	}
+	if after, _ := currentIOPolicy(); after != before {
+		t.Fatalf("policy was not restored after a write: %d, was %d", after, before)
+	}
+
 	// Delivery discovery reads original source bytes even on idle ticks. It
 	// must use utility IO without needing to register a delivery operation.
 	a, b := lifecycleLibraries(t)

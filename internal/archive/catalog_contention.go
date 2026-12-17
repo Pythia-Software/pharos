@@ -117,8 +117,11 @@ func (tracker *catalogWriteTracker) writeGate() chan struct{} {
 	return tracker.gate
 }
 
-// hold records label as the gate's holder and returns its release.
+// hold records label as the gate's holder and returns its release. The
+// holder's disk IO runs at the default tier until then, whatever its
+// operation's class: everyone else's writes wait for it (raiseWriterIO).
 func (tracker *catalogWriteTracker) hold(label string, gate chan struct{}) func() {
+	lowerIO := raiseWriterIO()
 	tracker.mu.Lock()
 	tracker.holder = catalogWriter{label: label, start: time.Now()}
 	tracker.mu.Unlock()
@@ -128,6 +131,7 @@ func (tracker *catalogWriteTracker) hold(label string, gate chan struct{}) func(
 		tracker.holder = catalogWriter{}
 		tracker.mu.Unlock()
 		<-gate
+		lowerIO()
 	}
 }
 
