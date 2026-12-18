@@ -476,6 +476,54 @@ func TestAuditPoolRanksAndKeepsEverySource(t *testing.T) {
 // Tests of the independent audit and verification of synced inputs
 // (incremental_audit.go).
 
+// A Codex agent forked from a thread in another folder is a conversation whose
+// parent belongs to a different workspace. Verifying it used to fail on the
+// reference catalog's foreign keys, because only the child was copied there.
+func TestReferenceAuditLinksAParentInAnotherWorkspace(t *testing.T) {
+	useHost(t, "host-a")
+	root := t.TempDir()
+	stamp := time.Now().Add(-time.Minute)
+	for name, lines := range map[string][]string{
+		"rollout-2026-09-01T00-00-00-parent.jsonl": {
+			`{"type":"session_meta","timestamp":"2026-09-01T00:00:00Z","payload":{"id":"audit-parent","cwd":"/tmp/audit-parent"}}`,
+			`{"type":"response_item","timestamp":"2026-09-01T00:00:01Z","payload":{"type":"message","role":"user","content":"delegate"}}`,
+		},
+		"rollout-2026-09-01T00-01-00-child.jsonl": {
+			`{"type":"session_meta","timestamp":"2026-09-01T00:01:00Z","payload":{"id":"audit-child","cwd":"/tmp/audit-child","forked_from_id":"audit-parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":"audit-parent","depth":1}}}}}`,
+			`{"type":"response_item","timestamp":"2026-09-01T00:01:01Z","payload":{"type":"message","role":"assistant","content":"done"}}`,
+		},
+	} {
+		path := filepath.Join(root, name)
+		writeSourceFile(t, path, strings.Join(lines, "\n")+"\n")
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := SourceConfig{Name: "codex", Kind: "codex", Path: root, Account: "local", Enabled: true}
+	server := automaticTestServer(t, source)
+	ingestSource(t, server.Catalog, source)
+	if countRows(t, server.Catalog, "SELECT COUNT(*) FROM conversations c JOIN conversations p ON p.id=c.parent_id WHERE p.workspace_id<>c.workspace_id") != 1 {
+		t.Fatal("fixture has no conversation whose parent is in another workspace")
+	}
+	adapter, err := MakeAdapter(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	units := 0
+	if err := adapter.(partialAdapter).discoverParts(func(parts []sourcePart) bool {
+		units++
+		if result := server.Catalog.auditUnit(t.Context(), unitOf(source, parts, false), "manual", 0); result.Outcome != "passed" {
+			t.Errorf("verification = %+v", result)
+		}
+		return true
+	}, func(*WorkspaceRecord, []sourcePart) error { return fmt.Errorf("unexpected parse") }); err != nil {
+		t.Fatal(err)
+	}
+	if units != 2 {
+		t.Fatalf("verified %d units, want 2", units)
+	}
+}
+
 func TestReferenceAuditIgnoresMaterializedDeferredToolCube(t *testing.T) {
 	useHost(t, "host-a")
 	source := stableCodexSource(t, 2)
