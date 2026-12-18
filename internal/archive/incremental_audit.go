@@ -1030,6 +1030,15 @@ func snapshotAuditScope(ctx context.Context, catalog *Catalog, record WorkspaceR
 		}
 		result[name] = rows
 	}
+	// A conversation can name a parent in another workspace: a Codex agent
+	// forked from a thread in a different folder. The reference ingest looks
+	// the parent up to link it, so it has to be there, though it is outside
+	// what this unit is compared on.
+	parents, err := queryAuditRows(ctx, tx, "SELECT * FROM conversations WHERE workspace_id<>? AND id IN (SELECT parent_id FROM conversations WHERE workspace_id=?)", budget, &bytes, id, id)
+	if err != nil {
+		return nil, err
+	}
+	result[auditOutsideParents] = parents
 	// Tool output is expected to be absent from the word index (see
 	// wordIndexedKind); a catalog still removing its old postings has some.
 	// Neither is a difference from the reference ingest.
@@ -1107,6 +1116,10 @@ func queryAuditRows(ctx context.Context, query queryer, statement string, budget
 	return result, rows.Err()
 }
 
+// auditOutsideParents keys the conversations a snapshot carries only so that
+// the ones in scope can refer to them.
+const auditOutsideParents = "conversations outside the workspace"
+
 func seedAuditScope(ctx context.Context, catalog *Catalog, seed map[string][]map[string]any) error {
 	catalog.DB.SetMaxOpenConns(1)
 	if _, err := catalog.DB.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
@@ -1122,6 +1135,9 @@ func seedAuditScope(ctx context.Context, catalog *Catalog, seed map[string][]map
 		return err
 	}
 	for table, rows := range seed {
+		if table == auditOutsideParents {
+			table = "conversations"
+		}
 		if table == "search" || !tables[table] {
 			continue
 		}
